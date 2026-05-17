@@ -1,4 +1,16 @@
+"""
+app.py
+------
+Streamlit Predictive Maintenance Dashboard for the NASA CMAPSS FD001 dataset.
+
+Run with:
+    $ streamlit run app.py
+
+Requires a trained model (run train_model.py first).
+"""
+
 from pathlib import Path
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -34,6 +46,23 @@ FEATURE_COLS_PATH = MODELS_DIR / "feature_cols.pkl"
 # Custom CSS — color-coded metric cards and subtle header styling
 # ---------------------------------------------------------------------------
 st.markdown(
+    """
+    <style>
+    /* Metric card backgrounds for health status */
+    .metric-critical { background-color: #ffe0e0; border-left: 5px solid #e53935;
+                       border-radius: 8px; padding: 12px; margin: 4px 0; }
+    .metric-warning  { background-color: #fff3e0; border-left: 5px solid #fb8c00;
+                       border-radius: 8px; padding: 12px; margin: 4px 0; }
+    .metric-good     { background-color: #e8f5e9; border-left: 5px solid #43a047;
+                       border-radius: 8px; padding: 12px; margin: 4px 0; }
+    /* Table styling */
+    .stDataFrame { font-size: 13px; }
+    /* Sidebar section separator */
+    .sidebar-section { border-top: 1px solid #e0e0e0; margin-top: 12px; padding-top: 12px; }
+    /* Tab header */
+    .block-container { padding-top: 1.5rem; }
+    </style>
+    """,
     unsafe_allow_html=True,
 )
 
@@ -45,6 +74,19 @@ st.markdown(
 
 @st.cache_data(show_spinner=False)
 def load_training_data() -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
+    """Load raw training data, engineer features, and compute predictions.
+
+    Using ``@st.cache_data`` means this expensive computation runs once per
+    session and is reused on every widget interaction.
+
+    Returns
+    -------
+    tuple
+        - ``df``          : full enriched training DataFrame with ``RUL`` and
+                            ``predicted_RUL`` columns.
+        - ``df_last``     : one row per engine representing its *latest* cycle.
+        - ``feature_cols``: ordered list of model feature names.
+    """
     df = load_cmapss_data(TRAIN_FILE)
     df = compute_rul(df)
     df, feature_cols = engineer_features(df)
@@ -62,6 +104,21 @@ def load_training_data() -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
 
 @st.cache_resource(show_spinner=False)
 def load_model_artefacts():
+    """Load the trained RandomForest, scaler, and feature list from disk.
+
+    ``@st.cache_resource`` caches Python objects (not serialisable data) across
+    sessions — ideal for ML models which are expensive to deserialise.
+
+    Returns
+    -------
+    tuple
+        (model, scaler, feature_cols)
+
+    Raises
+    ------
+    FileNotFoundError (surfaced as st.error)
+        If any model artefact is missing.
+    """
     model = joblib.load(MODEL_PATH)
     scaler = joblib.load(SCALER_PATH)
     feature_cols = joblib.load(FEATURE_COLS_PATH)
@@ -73,6 +130,19 @@ def load_model_artefacts():
 # ---------------------------------------------------------------------------
 
 def health_status(rul: float) -> tuple[str, str]:
+    """Convert a numeric RUL to a (label, colour) pair.
+
+    Thresholds follow a traffic-light convention used in industrial maintenance:
+
+    - **Critical** (RUL < 30)  : immediate inspection required.
+    - **Warning**  (30–70)     : schedule maintenance soon.
+    - **Good**     (> 70)      : normal operation.
+
+    Returns
+    -------
+    tuple[str, str]
+        (status_label, hex_colour)
+    """
     if rul < 30:
         return "🔴 Critical", "#e53935"
     elif rul <= 70:
@@ -96,6 +166,18 @@ def health_css_class(rul: float) -> str:
 # ---------------------------------------------------------------------------
 
 def render_sidebar(df_last: pd.DataFrame) -> tuple[int, int, bool]:
+    """Render the sidebar controls and return user selections.
+
+    Parameters
+    ----------
+    df_last : pd.DataFrame
+        Latest-cycle snapshot per engine (for populating the selectbox).
+
+    Returns
+    -------
+    tuple[int, int, bool]
+        (selected_engine, num_cycles, run_clicked)
+    """
     with st.sidebar:
         st.title("✈️ Turbofan Maintenance")
         st.markdown(
